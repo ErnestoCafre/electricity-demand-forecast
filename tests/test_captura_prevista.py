@@ -65,3 +65,13 @@ def test_carpeta_usa_el_dia_de_la_respuesta(tmp_path, api):
     api["dia"] = "2026-11-19"  # p. ej. consulta 00:00:30 que todavía trae el día anterior
     cp.main(["capturar", "--data-dir", str(tmp_path)])
     assert [p.name for p in (tmp_path / "bronze/cammesa_api").iterdir() if p.is_dir()] == ["2026-11-19"]
+
+
+def test_log_no_dice_ok_si_fallan_regiones(tmp_path, api, monkeypatch, capsys):
+    def falla(endpoint, intentos=3, timeout=30):
+        raise TimeoutError("sin red")
+
+    monkeypatch.setattr(cp, "obtener", falla)
+    assert cp.main(["capturar", "--data-dir", str(tmp_path)]) == 1
+    err = capsys.readouterr().err
+    assert "captura con errores: 0/10" in err and "captura ok" not in err

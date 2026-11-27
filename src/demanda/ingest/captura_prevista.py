@@ -198,8 +198,11 @@ def capturar(data_dir: Path) -> int:
             w.writeheader()
         w.writerows(filas)
 
+    # «captura ok» solo si respondieron todas las regiones: la alerta del log
+    # (guía de la Fase 1, paso 7) busca esa cadena.
+    estado = "captura ok" if errores == 0 else "captura con errores"
     log(
-        f"captura ok: {len(manifiesto)}/{len(REGIONES_CON_PREVISTA)} regiones, "
+        f"{estado}: {len(manifiesto)}/{len(REGIONES_CON_PREVISTA)} regiones, "
         f"{len(filas)} puntos demPrevista, {repetidos} repetidas, {errores} errores"
     )
     # Código de salida != 0 solo si fallaron todas (cron lo registra).
