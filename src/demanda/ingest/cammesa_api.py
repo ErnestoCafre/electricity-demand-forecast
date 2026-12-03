@@ -7,7 +7,7 @@
 
 Uso:
     python -m demanda.ingest.cammesa_api relleno [--desde AAAA-MM-DD] [--hasta AAAA-MM-DD]
-    python -m demanda.ingest.cammesa_api cierre  [--dias 2]
+    python -m demanda.ingest.cammesa_api cierre  [--dias 2] [--ventana 30]
 
 Salidas (bajo DATA_DIR, por defecto <repo>/data):
     bronze/cammesa_api_dia/fecha=AAAA-MM-DD/<id>.json.gz       primera versión
@@ -51,6 +51,9 @@ ESPERAS_REINTENTO_S = (5, 15, 45)
 # puede ser pasajero: recién cuenta como definitivo al repetirse.
 VACIO_ESPERADO = {23}  # Tierra del Fuego
 VACIOS_DEFINITIVOS = 2
+# Días hacia atrás que el cierre revisa para completar lo que falte (corridas
+# perdidas con la máquina apagada). Solo consulta los días sin resultado definitivo.
+VENTANA_AUTOSANABLE = 30
 
 
 def resumen_puntos(datos: list[dict]) -> dict:
@@ -225,13 +228,27 @@ def dias(desde: date, hasta: date) -> list[date]:
     return [desde + timedelta(days=i) for i in range((hasta - desde).days + 1)]
 
 
-def correr(bronze: Bronze, fechas: list[date], saltar_vistos: bool, pausa: float) -> dict[str, int]:
+def correr(
+    bronze: Bronze,
+    fechas: list[date],
+    saltar_vistos: bool,
+    pausa: float,
+    releer: frozenset[date] = frozenset(),
+) -> dict[str, int]:
+    """Consulta cada (día, entidad) de `fechas`.
+
+    Con `saltar_vistos`, omite los que ya tienen un resultado definitivo en el
+    manifiesto, salvo los días de `releer`, que se consultan siempre.
+    """
     hoy = datetime.now(TZ_AR).date()
     regiones = catalogo(bronze, hoy)
     vistos = bronze.vistos() if saltar_vistos else set()
     cuenta: dict[str, int] = {}
     pendientes = [
-        (d, r) for d in fechas for r in regiones if (d.isoformat(), r["id"]) not in vistos
+        (d, r)
+        for d in fechas
+        for r in regiones
+        if d in releer or (d.isoformat(), r["id"]) not in vistos
     ]
     log(f"{len(fechas)} días × {len(regiones)} entidades; {len(pendientes)} pendientes")
     for i, (d, r) in enumerate(pendientes, start=1):
@@ -252,6 +269,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--hasta", type=date.fromisoformat, help="por defecto, ayer")
     p.add_argument("--dias", type=int, default=2,
                    help="cierre: cuántos días hacia atrás releer (el cron usa 30 los domingos)")
+    p.add_argument("--ventana", type=int, default=VENTANA_AUTOSANABLE,
+                   help="cierre: cuántos días hacia atrás completar si faltan")
     p.add_argument("--pausa", type=float, default=0.5, help="segundos entre consultas")
     a = p.parse_args(argv)
 
@@ -263,8 +282,11 @@ def main(argv: list[str] | None = None) -> int:
         cuenta = correr(bronze, dias(a.desde, a.hasta or ayer), saltar_vistos=True, pausa=a.pausa)
     else:
         # Relee siempre D-1 … D-n: detecta correcciones tardías de la fuente.
-        fechas = dias(ayer - timedelta(days=a.dias - 1), ayer)
-        cuenta = correr(bronze, fechas, saltar_vistos=False, pausa=a.pausa)
+        # Además completa los días de la ventana sin resultado definitivo: si el
+        # cron no corrió (máquina apagada), el próximo cierre recupera el hueco.
+        releer = frozenset(dias(ayer - timedelta(days=a.dias - 1), ayer))
+        fechas = dias(ayer - timedelta(days=max(a.dias, a.ventana) - 1), ayer)
+        cuenta = correr(bronze, fechas, saltar_vistos=True, pausa=a.pausa, releer=releer)
 
     # «<acción> ok» solo si no hubo errores: los que fallaron se reintentan en la
     # próxima corrida, pero el log no debe decir que todo salió bien.
