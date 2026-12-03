@@ -12,7 +12,7 @@ prevista:  ## Una captura de demPrevista (lo mismo que corre el cron cada 30 min
 revisiones:  ## ¿CAMMESA revisó demPrevista entre consultas?
 	python3 -I src/demanda/ingest/captura_prevista.py revisiones
 
-cierre:  ## Cierra D-1 y D-2 de las 35 entidades de la API (el cron diario; los domingos usa --dias 30)
+cierre:  ## Cierra D-1 y D-2 de las 35 entidades de la API y completa huecos de 30 días (el cron diario; los domingos usa --dias 30)
 	uv run python -m demanda.ingest.cammesa_api cierre
 
 relleno:  ## Relleno histórico de la API desde 2026-03-08 (retomable)

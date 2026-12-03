@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Cron diario (03:00): cierra D-1 y D-2 de las 35 entidades (ids únicos) de la API de CAMMESA.
+# Cron diario (03:00): cierra D-1 y D-2 de las 35 entidades (ids únicos) de la API de CAMMESA
+# y completa los días de los últimos 30 que falten (corridas perdidas con la máquina apagada).
 # Corre separado de cron_captura.sh: si falla, la captura de demPrevista sigue.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

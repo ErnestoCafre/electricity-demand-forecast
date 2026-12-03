@@ -1,6 +1,6 @@
 import gzip
 import json
-from datetime import date
+from datetime import date, datetime, time, timedelta
 
 import pytest
 
@@ -154,3 +154,59 @@ def test_log_no_dice_ok_si_hay_errores(tmp_path, monkeypatch, capsys):
     assert api.main(["cierre", "--data-dir", str(tmp_path), "--dias", "1", "--pausa", "0"]) == 1
     err = capsys.readouterr().err
     assert "cierre con errores" in err and "cierre ok" not in err
+
+
+# El cierre calcula su ventana desde `datetime.now()`. Se fija «hoy» para que el
+# test sepa qué fechas va a pedir; la fecha concreta no importa.
+HOY = date(2026, 11, 28)
+CIERRE = ["cierre", "--dias", "2", "--ventana", "5", "--pausa", "0"]  # ventana D-5 … D-1
+
+
+def d(n: int) -> date:
+    """D−n: d(1) es ayer."""
+    return HOY - timedelta(days=n)
+
+
+class _Reloj(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return datetime.combine(HOY, time(4), tzinfo=tz)
+
+
+def fechas_pedidas(llamadas: list[str], id_region: int) -> set[date]:
+    return {
+        date.fromisoformat(q.split("fecha=")[1])
+        for q in llamadas
+        if f"id_region={id_region}&" in q
+    }
+
+
+def test_cierre_completa_dias_faltantes(tmp_path, fuente, monkeypatch):
+    """Máquina apagada dos noches: el próximo cierre baja el hueco y no relee lo visto."""
+    respuestas, llamadas = fuente
+    monkeypatch.setattr(api, "datetime", _Reloj)
+    bronze = api.Bronze(tmp_path / "bronze" / "cammesa_api_dia")
+    for n in range(1, 6):
+        respuestas[(1002, d(n).isoformat())] = dia_api(100)
+    api.guardar_dia(bronze, d(5), CATALOGO[0])  # D-5 visto; D-4 y D-3 faltan
+    llamadas.clear()
+
+    api.main([*CIERRE, "--data-dir", str(tmp_path)])
+
+    assert fechas_pedidas(llamadas, 1002) == {d(4), d(3), d(2), d(1)}
+    assert bronze.versiones(d(4), 1002)
+
+
+def test_cierre_sin_huecos_solo_relee_los_recientes(tmp_path, fuente, monkeypatch):
+    respuestas, llamadas = fuente
+    monkeypatch.setattr(api, "datetime", _Reloj)
+    for n in range(1, 6):
+        for rid in (1002, 425):  # con datos: un vacío recién es definitivo al segundo
+            respuestas[(rid, d(n).isoformat())] = dia_api(100)
+    api.main([*CIERRE, "--data-dir", str(tmp_path)])  # completa la ventana
+    llamadas.clear()
+
+    api.main([*CIERRE, "--data-dir", str(tmp_path)])
+
+    assert fechas_pedidas(llamadas, 1002) == {d(2), d(1)}  # D-1 y D-2 se releen siempre
+    assert fechas_pedidas(llamadas, 425) == {d(2), d(1)}

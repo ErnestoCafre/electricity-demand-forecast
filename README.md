@@ -19,7 +19,7 @@ La API no conserva ni el pronóstico oficial de días pasados ni la demanda a 5 
 | :--- | :--- | :--- |
 | `python3 -I src/demanda/ingest/captura_prevista.py capturar` | Guarda `demPrevista` de las 10 entidades que lo publican (SADI y 9 regiones) | Cada 30 min (cron) |
 | `python3 -I src/demanda/ingest/captura_prevista.py revisiones` | Informa si CAMMESA revisó el pronóstico de una hora entre consultas | A mano |
-| `uv run python -m demanda.ingest.cammesa_api cierre` | Guarda D−1 y D−2 a 5 minutos de las 35 entidades del catálogo | Diario, 03:00 (cron); los domingos relee 30 días |
+| `uv run python -m demanda.ingest.cammesa_api cierre` | Guarda D−1 y D−2 a 5 minutos de las 35 entidades del catálogo y completa los días faltantes de los últimos 30 | Diario, 03:00 (cron); los domingos relee 30 días |
 | `uv run python -m demanda.ingest.cammesa_api relleno` | Relleno histórico desde el 2026-03-08; se puede retomar | Una vez |
 
 Cron, desde la raíz del proyecto:
@@ -32,7 +32,7 @@ Cron, desde la raíz del proyecto:
 
 Los dos *scripts* ubican el proyecto a partir de su propia ruta. Si se mueve la carpeta, hay que reinstalar las líneas.
 
-> ⚠️ Cron no corre lo que se perdió con la máquina apagada. Si `ls data/bronze/cammesa_api_dia/` muestra fechas salteadas, recuperarlas mientras la API las conserve: `uv run python -m demanda.ingest.cammesa_api relleno --desde AAAA-MM-DD --hasta AAAA-MM-DD`. Ver el ADR 0002.
+> ⚠️ Cron no corre lo que se perdió con la máquina apagada. El cierre completa solo los días faltantes de los últimos 30; para huecos más viejos, recuperarlos mientras la API los conserve: `uv run python -m demanda.ingest.cammesa_api relleno --desde AAAA-MM-DD --hasta AAAA-MM-DD`. Ver el ADR 0002.
 
 | Salida | Contenido |
 | :--- | :--- |
