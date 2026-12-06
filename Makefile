@@ -1,4 +1,4 @@
-.PHONY: setup test prevista cierre relleno revisiones respaldo
+.PHONY: setup test prevista cierre relleno revisiones planillas respaldo
 
 setup:  ## Crea el entorno virtual con las dependencias
 	uv sync
@@ -18,8 +18,11 @@ cierre:  ## Cierra D-1 y D-2 de las 35 entidades de la API y completa huecos de 
 relleno:  ## Relleno histórico de la API desde 2026-03-08 (retomable)
 	uv run python -m demanda.ingest.cammesa_api relleno
 
+planillas:  ## Descarga y valida las tres planillas de CAMMESA (aunque no hayan pasado 7 días)
+	uv run python -m demanda.ingest.planillas --forzar
+
 respaldo:  ## Copia data/bronze/ a otro disco: make respaldo BACKUP_DIR=/media/disco/edf
 	@test -n "$(BACKUP_DIR)" || (echo "Falta BACKUP_DIR=/ruta" && exit 1)
 	rsync -a data/bronze/ "$(BACKUP_DIR)/bronze/"
 
-# Próximos objetivos (guía de la Fase 1): planillas clima silver
+# Próximos objetivos (guía de la Fase 1): clima silver
