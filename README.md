@@ -45,8 +45,8 @@ Los *scripts* ubican el proyecto a partir de su propia ruta. Si se mueve la carp
 | :--- | :--- |
 | `data/bronze/cammesa_api/<fecha>/<id>_<HHMMSS>.json.gz` | Respuesta del día en curso, con `demPrevista` |
 | `data/silver_staging/pronostico_oficial.csv` | Un punto `demPrevista` por región × hora objetivo × hora de consulta |
-| `data/bronze/cammesa_api_dia/fecha=AAAA-MM-DD/<id>.json.gz` | Día cerrado a 5 minutos (`.v2`, `.v3`… si CAMMESA lo corrige) |
-| `data/bronze/cammesa_api_dia/manifiesto.jsonl` | archivado / repetido / corregido / vacio / error |
+| `data/bronze/cammesa_api_dia/fecha=AAAA-MM-DD/<id>.json.gz` | Día cerrado a 5 minutos (`.v2`, `.v3`… si una relectura trae otra respuesta; hasta ahora solo cambió la temperatura) |
+| `data/bronze/cammesa_api_dia/manifiesto.jsonl` | archivado / repetido / corregido / revertido / vacio / error; `cambia_dem` dice si cambió la demanda |
 | `logs/captura_prevista.log`, `logs/cierre_api.log` | Resultado de cada corrida |
 
 ## Planillas de CAMMESA

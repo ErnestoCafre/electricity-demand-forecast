@@ -15,7 +15,9 @@ Salidas (bajo DATA_DIR, por defecto <repo>/data):
     bronze/cammesa_api_dia/catalogo/AAAA-MM-DD.json             catálogo del día
     bronze/cammesa_api_dia/manifiesto.jsonl                     un evento por línea
 
-Eventos del manifiesto: archivado, repetido, corregido, vacio, error.
+Eventos del manifiesto: archivado, repetido, corregido, revertido, vacio, error.
+`corregido` y `revertido` llevan `cambia_dem`: la API alterna la temperatura de
+algunos días entre dos variantes sin tocar la demanda, y eso no es una corrección.
 El crudo nunca se sobrescribe (ver docs/adr/0002-captura-de-la-api.md).
 
 Solo usa la biblioteca estándar, igual que captura_prevista.py.
@@ -32,7 +34,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -76,6 +78,11 @@ def resumen_puntos(datos: list[dict]) -> dict:
     }
 
 
+def dem_por_punto(datos: list[dict]) -> dict[str, float]:
+    """Demanda por marca de tiempo; ignora la temperatura."""
+    return {x["fecha"]: x["dem"] for x in datos if "dem" in x}
+
+
 def log(msg: str) -> None:
     ahora = datetime.now(TZ_AR).strftime("%Y-%m-%d %H:%M:%S")
     print(f"[{ahora}] {msg}", file=sys.stderr, flush=True)
@@ -113,6 +120,8 @@ def escribir_atomico(ruta: Path, contenido: bytes) -> None:
 @dataclass
 class Bronze:
     raiz: Path
+    # (fecha, id) -> SHA-256 de la última respuesta registrada; se carga una vez.
+    _vigentes: dict[tuple[str, int], str] | None = field(default=None, init=False, repr=False)
 
     @property
     def manifiesto(self) -> Path:
@@ -161,10 +170,28 @@ class Bronze:
                     res.add(clave)
         return res
 
+    def vigente(self, d: date, id_region: int) -> str | None:
+        """SHA-256 de lo último que devolvió la API para (día, región), según el manifiesto.
+
+        No siempre es la versión más nueva en disco: si la API vuelve a una
+        variante anterior (`revertido`), la vigente es esa.
+        """
+        if self._vigentes is None:
+            self._vigentes = {}
+            if self.manifiesto.exists():
+                with open(self.manifiesto, encoding="utf-8") as f:
+                    for linea in f:
+                        e = json.loads(linea)
+                        if "sha256" in e:
+                            self._vigentes[(e["fecha"], e["id_region"])] = e["sha256"]
+        return self._vigentes.get((d.isoformat(), id_region))
+
     def agregar(self, evento: dict) -> None:
         self.manifiesto.parent.mkdir(parents=True, exist_ok=True)
         with open(self.manifiesto, "a", encoding="utf-8") as f:
             f.write(json.dumps(evento, ensure_ascii=False) + "\n")
+        if self._vigentes is not None and "sha256" in evento:
+            self._vigentes[(evento["fecha"], evento["id_region"])] = evento["sha256"]
 
 
 def catalogo(bronze: Bronze, hoy: date) -> list[dict]:
@@ -201,20 +228,37 @@ def guardar_dia(bronze: Bronze, d: date, region: dict) -> str:
         return "vacio"
 
     hash_nuevo = sha256(crudo)
-    previas = bronze.versiones(d, id_region)
-    if previas:
-        with gzip.open(previas[-1], "rb") as f:
-            if sha256(f.read()) == hash_nuevo:
-                bronze.agregar({**base, "evento": "repetido", "sha256": hash_nuevo})
-                return "repetido"
+    # Versiones guardadas por hash (son pocas por día y región).
+    guardadas: dict[str, tuple[Path, bytes]] = {}
+    for ruta_v in bronze.versiones(d, id_region):
+        contenido = gzip.decompress(ruta_v.read_bytes())
+        guardadas.setdefault(sha256(contenido), (ruta_v, contenido))  # la más vieja si se repite
+
+    if guardadas:
+        hash_vigente = bronze.vigente(d, id_region)
+        if hash_vigente not in guardadas:  # manifiesto sin ese hash: usar la más nueva
+            hash_vigente = sha256(gzip.decompress(bronze.versiones(d, id_region)[-1].read_bytes()))
+        if hash_nuevo == hash_vigente:
+            bronze.agregar({**base, "evento": "repetido", "sha256": hash_nuevo})
+            return "repetido"
+        datos_vigentes = json.loads(guardadas[hash_vigente][1])
+        cambia_dem = dem_por_punto(datos) != dem_por_punto(datos_vigentes)
+        if hash_nuevo in guardadas:
+            # La API volvió a una variante ya guardada: no se escribe otro archivo.
+            ruta_igual = guardadas[hash_nuevo][0]
+            bronze.agregar({**base, "evento": "revertido", "cambia_dem": cambia_dem,
+                            "archivo": str(ruta_igual.relative_to(bronze.raiz)),
+                            "sha256": hash_nuevo, "bytes": len(crudo), **resumen_puntos(datos)})
+            return "revertido"
 
     ruta = bronze.ruta_nueva_version(d, id_region)
     escribir_atomico(ruta, gzip.compress(crudo))
-    evento = "corregido" if previas else "archivado"
+    evento = "corregido" if guardadas else "archivado"
     bronze.agregar(
         {
             **base,
             "evento": evento,
+            **({"cambia_dem": cambia_dem} if guardadas else {}),
             "archivo": str(ruta.relative_to(bronze.raiz)),
             "sha256": hash_nuevo,
             "bytes": len(crudo),

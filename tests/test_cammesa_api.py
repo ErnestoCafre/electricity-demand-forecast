@@ -91,6 +91,28 @@ def test_cierre_no_pisa_y_versiona_correcciones(tmp_path, fuente, monkeypatch):
     v = bronze.versiones(d, 1002)
     assert [p.name for p in v] == ["1002.json.gz", "1002.v2.json.gz"]
     assert json.loads(gzip.decompress(v[0].read_bytes())) == dia_api(100)  # original intacto
+    (ev,) = [e for e in eventos(tmp_path) if e["evento"] == "corregido"]
+    assert ev["cambia_dem"] is True
+
+
+def test_variantes_que_alternan_no_crean_versiones_nuevas(tmp_path, fuente):
+    """La API alterna la temperatura entre dos variantes (visto en nov-dic 2026)."""
+    respuestas, _ = fuente
+    bronze = api.Bronze(tmp_path / "bronze" / "cammesa_api_dia")
+    region, d = CATALOGO[0], date(2026, 11, 20)
+    a = dia_api(100)
+    b = [{**x, "temp": 25.0} for x in a] + [{"fecha": "2026-11-20T00:13:00.000-0300", "temp": 24.4}]
+
+    resultados = []
+    for variante in (a, b, a, a, b):
+        respuestas[(1002, "2026-11-20")] = variante
+        resultados.append(api.guardar_dia(bronze, d, region))
+
+    assert resultados == ["archivado", "corregido", "revertido", "repetido", "revertido"]
+    assert [p.name for p in bronze.versiones(d, 1002)] == ["1002.json.gz", "1002.v2.json.gz"]
+    cambios = [e for e in eventos(tmp_path) if e["evento"] in ("corregido", "revertido")]
+    assert [e["cambia_dem"] for e in cambios] == [False, False, False]  # solo temperatura
+    assert ("2026-11-20", 1002) in bronze.vistos()
 
 
 def test_dia_incompleto_se_marca(tmp_path, fuente):
