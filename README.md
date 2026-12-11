@@ -2,7 +2,7 @@
 
 Pronóstico probabilístico de la demanda eléctrica horaria por provincia del MEM argentino (CAMMESA + Open-Meteo), comparado contra el pronóstico oficial de CAMMESA (`demPrevista`).
 
-> **Estado:** Fase 1. La captura del pronóstico oficial, el cierre diario de la API y la descarga de las planillas están construidos. Clima, calendario y *silver* siguen el manual del proyecto.
+> **Estado:** Fase 1. La captura del pronóstico oficial, el cierre diario de la API, la descarga de las planillas y su carga en *silver* están construidos. Siguen clima, calendario y la auditoría de correcciones.
 
 ## Puesta en marcha
 
@@ -70,6 +70,20 @@ Tres planillas que traen **toda la historia en cada versión** (CAMMESA las actu
 | `data/bronze/planillas/_rechazados/…` | Lo que no pasó la validación, para adaptar el *parser* |
 | `data/bronze/planillas/manifiesto.jsonl` | archivado / repetido / invalido / error, con fecha mínima y máxima de los datos |
 | `logs/planillas.log` | Resultado de cada corrida |
+
+## *Silver*: planillas en DuckDB
+
+`make silver` (o `uv run python -m demanda.silver.planillas`) toma la última versión archivada de cada planilla, la valida contra un esquema fijo y la carga en `data/warehouse.duckdb`. Se puede borrar la base y volver a correrlo: todo sale de bronze.
+
+| Tabla | Contenido |
+| :--- | :--- |
+| `fact_demanda_horaria` | `(provincia, ts, mwh, fuente, version_planilla, cargado_en)`; `ts` es el inicio de la hora, en hora argentina (ADR 0001) |
+| `fact_demanda_horaria_tipo` | Lo mismo por tipo de usuario (Gran Usuario MEM, Distribuidor) |
+| `fact_demanda_diaria_region` | MW medios por día y región, con los nombres de región de la API |
+| `dim_provincia` | Nombre normalizado, nombre en la planilla y la ciudad usada para el clima |
+| `provincia_entidad_api` | Provincia → `id_region` de la API (Buenos Aires → 425 y 426) |
+
+Una columna nueva o faltante, un valor no numérico, un día sin 24 horas o una suma que no coincide con el total de la planilla hacen fallar la carga de esa planilla. Que la suma de provincias no coincida con la planilla por tipo solo genera un aviso (pasa en febrero y mayo de 2026).
 
 **Respaldo:** el relleno no se puede repetir, porque la API purga la historia vieja. Copiar `data/bronze/` a otro disco con `make respaldo BACKUP_DIR=/ruta/al/disco`.
 
