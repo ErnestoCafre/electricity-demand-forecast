@@ -16,6 +16,7 @@ Uso:
 
 Salidas (bajo DATA_DIR, por defecto <repo>/data):
     bronze/planillas/<tipo>/descarga=AAAA-MM-DD/<slug>.<xlsx|zip>   solo si el SHA-256 es nuevo
+                                                                    (.v2, .v3… si ya hay otra ese día)
     bronze/planillas/_rechazados/descarga=AAAA-MM-DD/<slug>.<ext>   lo que no pasó la validación
     bronze/planillas/manifiesto.jsonl                               un evento por línea
 
@@ -232,6 +233,19 @@ def extension(crudo: bytes) -> str:
     return "xlsx" if es_xlsx else "zip"
 
 
+def ruta_libre(carpeta: Path, slug: str, ext: str) -> Path:
+    """`<slug>.<ext>`, o `<slug>.v2.<ext>`, `.v3`… si ya existe: bronze nunca se pisa.
+
+    Pasa si dos versiones nuevas llegan el mismo día (p. ej. `make planillas`
+    después del cron, con una publicación de CAMMESA en el medio).
+    """
+    ruta, n = carpeta / f"{slug}.{ext}", 1
+    while ruta.exists():
+        n += 1
+        ruta = carpeta / f"{slug}.v{n}.{ext}"
+    return ruta
+
+
 def guardar(bronze: Bronze, tipo_esperado: str, pagina_url: str, slug: str,
             paginas: dict[str, str], corrida: str, hoy: date) -> str:
     """Resuelve, baja, valida y guarda una planilla. Devuelve el evento registrado."""
@@ -271,7 +285,7 @@ def guardar(bronze: Bronze, tipo_esperado: str, pagina_url: str, slug: str,
         bronze.agregar({**base, "evento": "repetido", **datos})
         return "repetido"
 
-    ruta = bronze.raiz / r.tipo / descarga / nombre
+    ruta = ruta_libre(bronze.raiz / r.tipo / descarga, slug, extension(crudo))
     escribir_atomico(ruta, crudo)
     bronze.agregar({**base, "evento": "archivado", "url": url,
                     "archivo": str(ruta.relative_to(bronze.raiz)), **datos})

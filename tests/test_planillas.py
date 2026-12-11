@@ -174,3 +174,18 @@ def test_invalido_se_rechaza_guarda_evidencia_y_el_log_no_dice_ok(tmp_path, siti
     assert "planillas con errores" in err and "planillas ok" not in err
     # Una corrida incompleta no cuenta para el plazo: mañana se vuelve a intentar.
     assert pl.Bronze(tmp_path / "bronze/planillas").ultima_revision_ok() is None
+
+
+def test_dos_versiones_el_mismo_dia_no_se_pisan(tmp_path, sitio):
+    archivos, _ = sitio
+    pl.main(["--data-dir", str(tmp_path)])
+    archivos["demanda-horaria-por-tipo"] = planilla_provincia(hasta=datetime(2026, 11, 30))
+
+    pl.main(["--data-dir", str(tmp_path), "--forzar"])
+
+    raiz = tmp_path / "bronze/planillas"
+    prov = [e for e in eventos(tmp_path) if e["evento"] == "archivado" and e["tipo"] == "provincia"]
+    assert len(prov) == 2 and prov[0]["archivo"] != prov[1]["archivo"]
+    assert prov[1]["archivo"].endswith("demanda-horaria-por-tipo.v2.xlsx")
+    for e in prov:  # cada evento apunta a un archivo con su propio SHA-256
+        assert pl.sha256((raiz / e["archivo"]).read_bytes()) == e["sha256"]
