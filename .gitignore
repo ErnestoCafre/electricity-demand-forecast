@@ -6,3 +6,6 @@ __pycache__/
 .pytest_cache/
 .ipynb_checkpoints/
 personal_docs/
+
+# Clon del repo ErnestoCafre/technical-dossier (el dossier se escribe junto al código).
+technical-dossier
