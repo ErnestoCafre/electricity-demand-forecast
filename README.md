@@ -1,4 +1,4 @@
-# electricity_demand_forecast
+# electricity-demand-forecast
 
 Pronóstico probabilístico de la demanda eléctrica horaria por provincia del MEM argentino (CAMMESA + Open-Meteo), comparado contra el pronóstico oficial de CAMMESA (`demPrevista`).
 
